@@ -993,22 +993,29 @@ function applySearch() {
 
 /* ---------- events ---------- */
 $("parseBtn").onclick = parseInput;
-$("formatBtn").onclick = () => {
+// Reformat the input as pretty-printed (compact=false) or minified (compact=true).
+// JSONL-aware: each value is formatted independently and joined with newlines.
+function reformatInput(compact) {
   const ta = $("jsonInput");
-  try {
-    const obj = JSON.parse(ta.value);
-    ta.value = JSON.stringify(obj, null, 2);
-    toast("已格式化");
-  } catch(e) { toast("格式化失败: " + e.message); }
-};
-$("minifyBtn").onclick = () => {
-  const ta = $("jsonInput");
-  try {
-    const obj = JSON.parse(ta.value);
-    ta.value = JSON.stringify(obj);
-    toast("已压缩");
-  } catch(e) { toast("压缩失败: " + e.message); }
-};
+  const raw = ta.value.trim();
+  if (!raw) { toast("请输入 JSON 文本"); return; }
+  const result = parseMaybeJsonl(raw);
+  if (result.error) { toast((compact ? "压缩" : "格式化") + "失败: " + result.error); return; }
+  const indent = compact ? undefined : 2;
+  let out;
+  if (result.mode === "jsonl") {
+    out = result.data.map(v => JSON.stringify(v, null, indent)).join("\n");
+  } else {
+    out = JSON.stringify(result.data, null, indent);
+  }
+  ta.value = out;
+  updateStat();
+  toast(result.mode === "jsonl"
+    ? "已" + (compact ? "压缩" : "格式化") + " JSONL（" + result.data.length + " 行）"
+    : "已" + (compact ? "压缩" : "格式化"));
+}
+$("formatBtn").onclick = () => reformatInput(false);
+$("minifyBtn").onclick = () => reformatInput(true);
 $("clearBtn").onclick = () => {
   $("jsonInput").value = "";
   treeEl.innerHTML = "";
