@@ -97,15 +97,29 @@
     min-height: 0;
   }
   #inputPane {
+    flex: 0 0 auto;
     width: 38%;
-    min-width: 280px;
-    max-width: 640px;
+    min-width: 220px;
+    max-width: 70%;
     display: flex;
     flex-direction: column;
-    border-right: 1px solid var(--border);
+    border-right: 0;
     background: var(--panel);
   }
-  #inputPane.collapsed { width: 44px; max-width: 44px; }
+  #inputPane.collapsed { width: 44px !important; max-width: 44px !important; min-width: 0 !important; }
+  /* draggable splitter between panels */
+  .splitter {
+    flex: 0 0 6px;
+    width: 6px;
+    cursor: col-resize;
+    background: var(--border);
+    position: relative;
+    transition: background .12s;
+    z-index: 5;
+  }
+  .splitter:hover, .splitter.active { background: var(--accent); }
+  .splitter.disabled { cursor: default; background: var(--border); }
+  .splitter.disabled:hover { background: var(--border); }
   #inputPane.collapsed .pane-body,
   #inputPane.collapsed .pane-head { display: none; }
   .pane-head {
@@ -152,9 +166,11 @@
 
   /* tree */
   #treePane {
+    flex: 0 0 auto;
     width: 42%;
-    min-width: 240px;
-    border-right: 1px solid var(--border);
+    min-width: 200px;
+    max-width: 80%;
+    border-right: 0;
     display: flex;
     flex-direction: column;
     background: var(--panel);
@@ -342,9 +358,10 @@
 
   @media (max-width: 820px) {
     .layout { flex-direction: column; }
-    #inputPane { width: 100%; max-width: 100%; height: 38%; }
+    .splitter { display: none; }
+    #inputPane { width: 100% !important; max-width: 100%; height: 38%; border-bottom: 1px solid var(--border); }
     #outputPane { flex-direction: column; }
-    #treePane { width: 100%; height: 30%; border-right: 0; border-bottom: 1px solid var(--border); }
+    #treePane { width: 100% !important; height: 30%; border-bottom: 1px solid var(--border); }
     #detailPane { flex: 1; }
   }
 </style>
@@ -380,6 +397,7 @@
       </div>
     </div>
   </section>
+  <div class="splitter splitter-input" title="拖动调整宽度"></div>
 
   <!-- OUTPUT -->
   <section id="outputPane">
@@ -394,6 +412,7 @@
         <div class="tree" id="tree"></div>
       </div>
     </div>
+    <div class="splitter splitter-tree" title="拖动调整宽度"></div>
 
     <!-- DETAIL -->
     <div id="detailPane">
@@ -483,26 +502,11 @@ function clipText(s, n=60) {
 }
 
 /* ---------- code detection ---------- */
-const LANG_PATTERNS = [
-  { lang: "html",  re: /<\/?[a-zA-Z][\s\S]*>/, score: 3 },
-  { lang: "xml",   re: /<\?xml/, score: 5 },
-  { lang: "json",  re: /^\s*[\[{]/, score: 1 },
-  { lang: "python", re: /\b(def |import |from |print\(|elif |self\.)/, score: 2 },
-  { lang: "sql",   re: /\b(SELECT |INSERT |UPDATE |DELETE |CREATE TABLE|FROM |WHERE |JOIN )/i, score: 3 },
-  { lang: "css",   re: /[\s\S]*\{[\s\S]*:[\s\S]*;[\s\S]*\}/, score: 2 },
-  { lang: "bash",  re: /^#!/m, score: 4 },
-  { lang: "bash",  re: /\$\(|#!\/bin\/(ba)?sh/, score: 3 },
-  { lang: "yaml",  re: /^[\s\-]*[A-Za-z0-9_]+\s*:\s/m, score: 1 },
-  { lang: "javascript", re: /\b(function |const |let |var |=>|console\.log|document\.)/, score: 2 },
-  { lang: "typescript", re: /:\s*(string|number|boolean|void|any)\b|\binterface \b/, score: 3 },
-  { lang: "java",  re: /\b(public|private|protected)\s+(class|static|void|final)\b/, score: 3 },
-  { lang: "go",    re: /\bpackage \w+|func \w+\(|fmt\.Print/, score: 3 },
-  { lang: "rust",  re: /\bfn \w+|let mut |pub fn |use std::/, score: 3 },
-  { lang: "csharp",re: /\bnamespace |using System|public class /, score: 3 },
-  { lang: "cpp",   re: /#include\s*<|std::|int main\(/, score: 3 },
-  { lang: "php",   re: /<\?php|\$\w+\s*=/, score: 3 },
-  { lang: "ruby",  re: /\bdef \w+|puts |end\s*$/, score: 2 },
-  { lang: "markdown", re: /^#+\s|^\*\s|^\d+\.\s|\[.+\]\(.+\)/m, score: 2 },
+// SQL clause keywords, matched CASE-SENSITIVELY (uppercase) so that English
+// prose like "From a given list ..." in docstrings is not mistaken for SQL.
+const SQL_KEYWORDS = [
+  "SELECT ", "INSERT INTO", "UPDATE ", "DELETE FROM", "CREATE TABLE",
+  "FROM ", "WHERE ", " JOIN ", "GROUP BY", "ORDER BY", "HAVING", "LIMIT ",
 ];
 
 function looksLikeCode(s) {
@@ -517,23 +521,97 @@ function looksLikeCode(s) {
   return (hasNewline && trimmed.length > 12) || (codeish && trimmed.length > 8) || isJsonLike;
 }
 
+// Multi-signal, score-based language detection. Each language accumulates
+// points from several independent signals; the highest score wins. SQL is
+// matched case-sensitively and requires >=2 distinct clauses (or a clause +
+// semicolon) to avoid prose false-positives.
 function detectLanguage(s) {
   if (typeof s !== "string") return "plaintext";
   const trimmed = s.trim();
-  // try JSON
+  // JSON fast path
   try {
     JSON.parse(trimmed);
     if (/^[\[{]/.test(trimmed)) return "json";
   } catch(_) {}
-  let best = { lang: "plaintext", score: 0 };
-  for (const p of LANG_PATTERNS) {
-    if (p.re.test(s)) {
-      if (p.score > best.score) best = { lang: p.lang, score: p.score };
-    }
+
+  const has = (re) => re.test(s);
+  const scores = {};
+
+  // XML (early return — unambiguous)
+  if (has(/<\?xml/)) return "xml";
+
+  // Python — type hints, def, imports, return annotation
+  let py = 0;
+  if (has(/\bdef\s+\w+\s*\(/)) py += 2;
+  if (has(/\bfrom\s+[\w.]+\s+import\b/) || has(/\bfrom\s+[\w.]+\s*\n\s*import\b/)) py += 2;
+  if (has(/^\s*import\s+/m)) py += 1;
+  if (has(/->\s*[\w(]/)) py += 2;
+  if (has(/:\s*(List|Tuple|Dict|Set|int|str|float|bool|Optional|Any)\b/)) py += 2;
+  if (has(/\bself\./)) py += 2;
+  if (has(/\bprint\s*\(/)) py += 1;
+  if (has(/\b(None|True|False|elif |lambda )\b/)) py += 1;
+  if (py >= 3) scores.python = py;
+
+  // Ruby — def + end/puts, but without Python type hints (lower priority)
+  if (has(/\bdef\s+\w+/) && (has(/^\s*end\s*$/m) || has(/\bputs\b/) || has(/\bdo\s*\|/))) {
+    scores.ruby = (scores.ruby || 0) + 2;
   }
-  // xml vs html
-  if (best.lang === "html" && /^<\?xml/.test(trimmed)) best.lang = "xml";
-  return best.lang;
+
+  // SQL — case-sensitive uppercase clauses; need >=2 distinct or 1 + semicolon
+  const sqlHits = SQL_KEYWORDS.filter(kw => s.indexOf(kw) !== -1).length;
+  if (sqlHits >= 2 || (sqlHits >= 1 && /;/.test(s))) scores.sql = 2 + sqlHits;
+
+  // HTML
+  if (has(/<\/?(html|head|body|div|span|p|a|img|table|ul|ol|li|h[1-6])\b/i)) {
+    scores.html = (scores.html || 0) + 3;
+  }
+
+  // CSS
+  if (has(/\{[\s\S]*:[\s\S]*;[\s\S]*\}/) &&
+      has(/\b(color|margin|padding|font|display|background|border|width|height)\s*:/i)) {
+    scores.css = 3;
+  }
+
+  // Bash
+  if (has(/^#!/m)) scores.bash = 4;
+  else if (has(/\$\(|`[^`]*`|#!\/bin\/(ba)?sh|\b(echo|export|chmod|grep|sed|awk)\b/)) {
+    scores.bash = (scores.bash || 0) + 1;
+  }
+
+  // YAML
+  if (has(/^[A-Za-z0-9_]+\s*:\s/m) && has(/^\s*-\s/m)) scores.yaml = 3;
+
+  // JavaScript
+  if (has(/\bfunction\s+\w+\s*\(|=>\s*[\{(]|const\s+\w+\s*=|let\s+\w+\s*=|console\.log|document\./)) {
+    scores.javascript = 2;
+  }
+  // TypeScript (overrides JS when type annotations / interfaces present)
+  if (has(/:\s*(string|number|boolean|void|any|never)\b/) || has(/\binterface\s+\w+/) || has(/\b(type|enum)\s+\w+\s*=/)) {
+    scores.typescript = 3;
+  }
+
+  // Java
+  if (has(/\b(public|private|protected)\s+(static\s+)?(class|void|int|String|final)\b/)) scores.java = 3;
+  // Go
+  if (has(/\bpackage\s+\w+/) || has(/\bfunc\s+\w+\s*\(/) || has(/\bfmt\./)) scores.go = 3;
+  // Rust
+  if (has(/\bfn\s+\w+/) || has(/\blet\s+mut\s+/) || has(/\bpub\s+fn\s+/) || has(/use\s+std::/)) scores.rust = 3;
+  // C#
+  if (has(/\bnamespace\s+\w+/) || has(/using\s+System/) || has(/\bpublic\s+class\s+/)) scores.csharp = 3;
+  // C/C++
+  if (has(/#include\s*</) || has(/\bstd::/) || has(/\bint\s+main\s*\(/)) scores.cpp = 3;
+  // PHP
+  if (has(/<\?php/) || has(/\$\w+\s*->/)) scores.php = 3;
+  // Markdown
+  if (has(/^#+\s/m) || has(/^\s*[-*]\s/m) || has(/\[[^\]]+\]\([^)]+\)/) || has(/```/)) {
+    scores.markdown = (scores.markdown || 0) + 2;
+  }
+
+  let best = "plaintext", bestScore = 0;
+  for (const k in scores) {
+    if (scores[k] > bestScore) { bestScore = scores[k]; best = k; }
+  }
+  return best;
 }
 
 function formatCode(text, lang) {
@@ -989,7 +1067,69 @@ formatToggle.onchange = () => {
   renderScalarDetail(selectedNode.value, typeof selectedNode.value, asCodeToggle.checked, langSelect.value, formatToggle.checked);
 };
 
-$("toggleInput").onclick = () => $("inputPane").classList.toggle("collapsed");
+$("toggleInput").onclick = () => {
+  $("inputPane").classList.toggle("collapsed");
+  updateSplitterState();
+};
+
+/* ---------- draggable panel splitters ---------- */
+function initSplitters() {
+  const inputPane = $("inputPane");
+  const treePane = $("treePane");
+  const outputPane = $("outputPane");
+  const layout = document.querySelector(".layout");
+
+  const makeDraggable = (splitter, getPane, getContainer) => {
+    let startX = 0, startW = 0, dragging = false;
+
+    const onDown = (e) => {
+      if (splitter.classList.contains("disabled")) return;
+      dragging = true;
+      startX = e.clientX;
+      startW = getPane().getBoundingClientRect().width;
+      splitter.classList.add("active");
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+      document.addEventListener("mousemove", onMove);
+      document.addEventListener("mouseup", onUp);
+      e.preventDefault();
+    };
+    const onMove = (e) => {
+      if (!dragging) return;
+      const pane = getPane();
+      const container = getContainer();
+      const dx = e.clientX - startX;
+      let newW = startW + dx;
+      const min = parseInt(getComputedStyle(pane).minWidth) || 180;
+      const max = container.clientWidth - 180; // leave room for the right panel
+      newW = Math.max(min, Math.min(max, newW));
+      pane.style.width = newW + "px";
+    };
+    const onUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      splitter.classList.remove("active");
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+    };
+    splitter.addEventListener("mousedown", onDown);
+  };
+
+  const s1 = document.querySelector(".splitter-input");
+  const s2 = document.querySelector(".splitter-tree");
+  if (s1) makeDraggable(s1, () => inputPane, () => layout);
+  if (s2) makeDraggable(s2, () => treePane, () => outputPane);
+
+  updateSplitterState();
+}
+
+// Disable the input splitter while the input pane is collapsed.
+function updateSplitterState() {
+  const s1 = document.querySelector(".splitter-input");
+  if (s1) s1.classList.toggle("disabled", $("inputPane").classList.contains("collapsed"));
+}
 
 $("themeBtn").onclick = () => {
   const body = document.body;
@@ -1058,6 +1198,7 @@ $("jsonInput").addEventListener("keydown", (e) => {
 window.addEventListener("DOMContentLoaded", () => {
   // do nothing; let user paste. But show stat.
   updateStat();
+  initSplitters();
 });
 </script>
 </body>
