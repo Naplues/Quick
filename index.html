@@ -1,0 +1,1064 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>JSON 解析查看器</title>
+
+<!-- highlight.js for code syntax highlighting -->
+<link rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css"
+      id="hljs-theme" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<!-- js-beautify for formatting code & json -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/js-beautify/1.15.1/beautify.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/js-beautify/1.15.1/beautify-html.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/js-beautify/1.15.1/beautify-css.min.js"></script>
+
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --border: #e3e6ea;
+    --text: #1f2328;
+    --muted: #6a737d;
+    --accent: #2f6feb;
+    --accent-soft: #eaf1ff;
+    --key: #0550ae;
+    --string: #0a7d38;
+    --number: #b15a00;
+    --bool: #8250df;
+    --null: #6a737d;
+    --hover: #f0f3f7;
+    --code-bg: #282c34;
+    --shadow: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.04);
+  }
+  [data-theme="dark"] {
+    --bg: #1b1f24;
+    --panel: #21262d;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+    --accent-soft: #1c2c45;
+    --key: #79c0ff;
+    --string: #7ee787;
+    --number: #ffa657;
+    --bool: #d2a8ff;
+    --null: #8b949e;
+    --hover: #2d333b;
+    --code-bg: #0d1117;
+    --shadow: 0 1px 3px rgba(0,0,0,.4);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Microsoft YaHei", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    font-size: 14px;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header .spacer { flex: 1; }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    padding: 6px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: background .12s, border-color .12s;
+  }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn.primary:hover { filter: brightness(1.08); background: var(--accent); }
+  .btn.icon { padding: 6px 8px; }
+
+  /* layout */
+  .layout {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+  #inputPane {
+    width: 38%;
+    min-width: 280px;
+    max-width: 640px;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--border);
+    background: var(--panel);
+  }
+  #inputPane.collapsed { width: 44px; max-width: 44px; }
+  #inputPane.collapsed .pane-body,
+  #inputPane.collapsed .pane-head { display: none; }
+  .pane-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .pane-head .title { font-weight: 600; font-size: 13px; }
+  .pane-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+
+  textarea#jsonInput {
+    flex: 1;
+    width: 100%;
+    border: 0;
+    outline: 0;
+    resize: none;
+    padding: 12px;
+    font-family: "SFMono-Regular", "JetBrains Mono", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    background: var(--bg);
+    color: var(--text);
+    tab-size: 2;
+  }
+  .input-toolbar {
+    display: flex;
+    gap: 8px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--border);
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .input-toolbar .spacer { flex: 1; }
+  .input-toolbar .stat { color: var(--muted); font-size: 12px; }
+
+  #outputPane {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+  }
+
+  /* tree */
+  #treePane {
+    width: 42%;
+    min-width: 240px;
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    overflow: hidden;
+  }
+  .tree-toolbar {
+    display: flex;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .tree-toolbar input[type="search"] {
+    flex: 1;
+    min-width: 100px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+  }
+  .tree-scroll {
+    flex: 1;
+    overflow: auto;
+    padding: 6px 0;
+  }
+  .tree { font-family: "SFMono-Regular", "JetBrains Mono", Consolas, Menlo, monospace; font-size: 13px; }
+  .tree ul { list-style: none; margin: 0; padding-left: 18px; }
+  .tree > ul { padding-left: 8px; }
+  .tree li { position: relative; line-height: 1.7; white-space: nowrap; }
+  .tree .row {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    cursor: default;
+    white-space: nowrap;
+  }
+  .tree .row.selectable { cursor: pointer; }
+  .tree .row.selectable:hover { background: var(--hover); }
+  .tree .row.selected { background: var(--accent-soft); outline: 1px solid var(--accent); }
+  .tree .row.hidden { display: none; }
+  .tree .toggle {
+    display: inline-block;
+    width: 14px;
+    text-align: center;
+    color: var(--muted);
+    cursor: pointer;
+    user-select: none;
+    flex-shrink: 0;
+  }
+  .tree .toggle.empty { cursor: default; }
+  .tree .key { color: var(--key); }
+  .tree .preview { color: var(--muted); }
+  .tree .str { color: var(--string); }
+  .tree .num { color: var(--number); }
+  .tree .bool { color: var(--bool); }
+  .tree .null { color: var(--null); }
+  .tree .punct { color: var(--muted); }
+  .tree .count { color: var(--muted); font-size: 11px; }
+  .tree .badge {
+    font-size: 10px; padding: 0 5px; border-radius: 8px;
+    background: var(--accent-soft); color: var(--accent);
+    margin-left: 4px; border: 1px solid var(--accent);
+  }
+  .tree li.collapsed > ul { display: none; }
+  .tree li.collapsed > .row .toggle:before { content: "▶"; }
+  .tree li > .row .toggle:before { content: "▼"; }
+
+  /* detail */
+  #detailPane {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--panel);
+    overflow: hidden;
+  }
+  .detail-head {
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .path-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: "SFMono-Regular", "JetBrains Mono", Consolas, Menlo, monospace;
+    font-size: 12px;
+    color: var(--muted);
+    flex-wrap: wrap;
+  }
+  .path-bar .path { color: var(--text); word-break: break-all; }
+  .path-bar .copy-path { cursor: pointer; opacity: .6; }
+  .path-bar .copy-path:hover { opacity: 1; color: var(--accent); }
+  .detail-controls {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .detail-controls select, .detail-controls .btn {
+    font-size: 12px;
+    padding: 4px 8px;
+  }
+  .detail-controls label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .detail-body {
+    flex: 1;
+    overflow: auto;
+    padding: 14px;
+  }
+  .empty-state {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    text-align: center;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .empty-state .big { font-size: 40px; opacity: .5; }
+
+  pre.code {
+    margin: 0;
+    padding: 14px;
+    border-radius: 8px;
+    background: var(--code-bg);
+    overflow: auto;
+    font-family: "SFMono-Regular", "JetBrains Mono", Consolas, Menlo, monospace;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  pre.code code { background: transparent; padding: 0; }
+  .value-plain {
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: "SFMono-Regular", "JetBrains Mono", Consolas, Menlo, monospace;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .scalar-display {
+    font-family: "SFMono-Regular", "JetBrains Mono", Consolas, Menlo, monospace;
+    font-size: 14px;
+    padding: 6px 0;
+  }
+  .type-tag {
+    display: inline-block;
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 4px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    margin-left: 6px;
+  }
+  .meta-row { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+
+  /* dropzone overlay */
+  #dropOverlay {
+    position: fixed; inset: 0; background: rgba(47,111,235,.12);
+    border: 3px dashed var(--accent); display: none;
+    align-items: center; justify-content: center;
+    z-index: 100; font-size: 18px; color: var(--accent); pointer-events: none;
+  }
+  #dropOverlay.active { display: flex; }
+
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: #1f2328; color: #fff; padding: 8px 16px; border-radius: 6px;
+    font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 200;
+  }
+  .toast.show { opacity: .95; }
+
+  @media (max-width: 820px) {
+    .layout { flex-direction: column; }
+    #inputPane { width: 100%; max-width: 100%; height: 38%; }
+    #outputPane { flex-direction: column; }
+    #treePane { width: 100%; height: 30%; border-right: 0; border-bottom: 1px solid var(--border); }
+    #detailPane { flex: 1; }
+  }
+</style>
+</head>
+<body data-theme="light">
+
+<header>
+  <h1>🧩 JSON 解析查看器</h1>
+  <span style="color:var(--muted);font-size:12px">粘贴 / 拖入 JSON，点击字段查看结构化内容与代码渲染</span>
+  <span class="spacer"></span>
+  <button class="btn" id="themeBtn" title="切换主题">🌙 深色</button>
+  <button class="btn" id="sampleBtn">载入示例</button>
+  <button class="btn" id="clearBtn">清空</button>
+</header>
+
+<div class="layout">
+  <!-- INPUT -->
+  <section id="inputPane">
+    <div class="pane-head">
+      <button class="btn icon" id="toggleInput" title="收起/展开输入区">⬅</button>
+      <span class="title">JSON 输入</span>
+    </div>
+    <div class="pane-body">
+      <textarea id="jsonInput" spellcheck="false" placeholder='在此粘贴 JSON 文本，或拖入 .json 文件…&#10;&#10;支持嵌套对象、数组，字符串字段会自动识别为代码并语法高亮渲染。'></textarea>
+      <div class="input-toolbar">
+        <button class="btn primary" id="parseBtn">解析 ▶</button>
+        <button class="btn" id="formatBtn">格式化</button>
+        <button class="btn" id="minifyBtn">压缩</button>
+        <button class="btn" id="loadFileBtn">📁 打开文件</button>
+        <input type="file" id="fileInput" accept=".json,.jsonl,.ndjson,.txt,application/json,application/jsonl,application/x-ndjson" hidden />
+        <span class="spacer"></span>
+        <span class="stat" id="stat"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- OUTPUT -->
+  <section id="outputPane">
+    <!-- TREE -->
+    <div id="treePane">
+      <div class="tree-toolbar">
+        <input type="search" id="searchInput" placeholder="搜索字段名或值…" />
+        <button class="btn" id="expandAll" title="全部展开">⊕</button>
+        <button class="btn" id="collapseAll" title="全部折叠">⊖</button>
+      </div>
+      <div class="tree-scroll">
+        <div class="tree" id="tree"></div>
+      </div>
+    </div>
+
+    <!-- DETAIL -->
+    <div id="detailPane">
+      <div class="detail-head">
+        <div class="path-bar">
+          <span>路径:</span>
+          <span class="path" id="pathText">（选择一个字段）</span>
+          <span class="copy-path" id="copyPath" title="复制路径" style="display:none">📋</span>
+        </div>
+        <div class="detail-controls" id="detailControls" style="display:none">
+          <label><input type="checkbox" id="asCodeToggle" /> 作为代码渲染</label>
+          <label>语言:
+            <select id="langSelect">
+              <option value="auto">自动检测</option>
+              <option value="plaintext">纯文本</option>
+              <option value="json">JSON</option>
+              <option value="javascript">JavaScript</option>
+              <option value="typescript">TypeScript</option>
+              <option value="python">Python</option>
+              <option value="java">Java</option>
+              <option value="csharp">C#</option>
+              <option value="cpp">C/C++</option>
+              <option value="go">Go</option>
+              <option value="rust">Rust</option>
+              <option value="php">PHP</option>
+              <option value="ruby">Ruby</option>
+              <option value="sql">SQL</option>
+              <option value="html">HTML</option>
+              <option value="xml">XML</option>
+              <option value="css">CSS</option>
+              <option value="bash">Bash/Shell</option>
+              <option value="yaml">YAML</option>
+              <option value="markdown">Markdown</option>
+            </select>
+          </label>
+          <label><input type="checkbox" id="formatToggle" /> 格式化代码</label>
+          <button class="btn" id="copyValue">📋 复制值</button>
+        </div>
+      </div>
+      <div class="detail-body" id="detailBody">
+        <div class="empty-state">
+          <div class="big">🔍</div>
+          <div>在左侧树中点击任意字段，<br>在此查看其值的结构化展示与代码渲染。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div id="dropOverlay">放下以加载 JSON 文件</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const treeEl = $("tree");
+const detailBody = $("detailBody");
+const pathText = $("pathText");
+const copyPathBtn = $("copyPath");
+const detailControls = $("detailControls");
+const asCodeToggle = $("asCodeToggle");
+const langSelect = $("langSelect");
+const formatToggle = $("formatToggle");
+
+let currentData = null;      // parsed JSON
+let selectedNode = null;     // { value, path, key }
+let allTreeRows = [];        // [{rowEl, keyText, valueText}]
+
+/* ---------- helpers ---------- */
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => (
+    {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]
+  ));
+}
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(t._t);
+  t._t = setTimeout(() => t.classList.remove("show"), 1600);
+}
+function clipText(s, n=60) {
+  s = String(s);
+  if (s.length <= n) return s;
+  return s.slice(0, n) + "…";
+}
+
+/* ---------- code detection ---------- */
+const LANG_PATTERNS = [
+  { lang: "html",  re: /<\/?[a-zA-Z][\s\S]*>/, score: 3 },
+  { lang: "xml",   re: /<\?xml/, score: 5 },
+  { lang: "json",  re: /^\s*[\[{]/, score: 1 },
+  { lang: "python", re: /\b(def |import |from |print\(|elif |self\.)/, score: 2 },
+  { lang: "sql",   re: /\b(SELECT |INSERT |UPDATE |DELETE |CREATE TABLE|FROM |WHERE |JOIN )/i, score: 3 },
+  { lang: "css",   re: /[\s\S]*\{[\s\S]*:[\s\S]*;[\s\S]*\}/, score: 2 },
+  { lang: "bash",  re: /^#!/m, score: 4 },
+  { lang: "bash",  re: /\$\(|#!\/bin\/(ba)?sh/, score: 3 },
+  { lang: "yaml",  re: /^[\s\-]*[A-Za-z0-9_]+\s*:\s/m, score: 1 },
+  { lang: "javascript", re: /\b(function |const |let |var |=>|console\.log|document\.)/, score: 2 },
+  { lang: "typescript", re: /:\s*(string|number|boolean|void|any)\b|\binterface \b/, score: 3 },
+  { lang: "java",  re: /\b(public|private|protected)\s+(class|static|void|final)\b/, score: 3 },
+  { lang: "go",    re: /\bpackage \w+|func \w+\(|fmt\.Print/, score: 3 },
+  { lang: "rust",  re: /\bfn \w+|let mut |pub fn |use std::/, score: 3 },
+  { lang: "csharp",re: /\bnamespace |using System|public class /, score: 3 },
+  { lang: "cpp",   re: /#include\s*<|std::|int main\(/, score: 3 },
+  { lang: "php",   re: /<\?php|\$\w+\s*=/, score: 3 },
+  { lang: "ruby",  re: /\bdef \w+|puts |end\s*$/, score: 2 },
+  { lang: "markdown", re: /^#+\s|^\*\s|^\d+\.\s|\[.+\]\(.+\)/m, score: 2 },
+];
+
+function looksLikeCode(s) {
+  if (typeof s !== "string") return false;
+  const trimmed = s.trim();
+  if (trimmed.length < 4) return false;
+  // multi-line OR contains typical code punctuation
+  const hasNewline = /\n/.test(s);
+  const codeish = /[{};()]/.test(s) || /=>|function|def |class |import /.test(s);
+  // JSON object/array stringified
+  const isJsonLike = /^[\[{]/.test(trimmed) && /[\]}]$/.test(trimmed);
+  return (hasNewline && trimmed.length > 12) || (codeish && trimmed.length > 8) || isJsonLike;
+}
+
+function detectLanguage(s) {
+  if (typeof s !== "string") return "plaintext";
+  const trimmed = s.trim();
+  // try JSON
+  try {
+    JSON.parse(trimmed);
+    if (/^[\[{]/.test(trimmed)) return "json";
+  } catch(_) {}
+  let best = { lang: "plaintext", score: 0 };
+  for (const p of LANG_PATTERNS) {
+    if (p.re.test(s)) {
+      if (p.score > best.score) best = { lang: p.lang, score: p.score };
+    }
+  }
+  // xml vs html
+  if (best.lang === "html" && /^<\?xml/.test(trimmed)) best.lang = "xml";
+  return best.lang;
+}
+
+function formatCode(text, lang) {
+  try {
+    if (lang === "json") {
+      return JSON.stringify(JSON.parse(text), null, 2);
+    }
+    if (lang === "html" || lang === "xml") {
+      return window.html_beautify(text, { indent_size: 2 });
+    }
+    if (lang === "css") {
+      return window.css_beautify(text, { indent_size: 2 });
+    }
+    if (window.js_beautify) {
+      return window.js_beautify(text, { indent_size: 2 });
+    }
+  } catch(_) {}
+  return text;
+}
+
+/* ---------- tree rendering ---------- */
+function valPreview(v) {
+  if (v === null) return { cls: "null", text: "null" };
+  if (v === undefined) return { cls: "null", text: "undefined" };
+  const t = typeof v;
+  if (t === "string") return { cls: "str", text: '"' + clipText(v, 50).replace(/\n/g, " ") + '"' };
+  if (t === "number" || t === "boolean") return { cls: t === "boolean" ? "bool" : "num", text: String(v) };
+  if (Array.isArray(v)) return { cls: "punct", text: "[" + v.length + "]" };
+  return { cls: "punct", text: "{" + Object.keys(v).length + "}" };
+}
+
+function buildTree(data, mode, lineCount) {
+  treeEl.innerHTML = "";
+  allTreeRows = [];
+  const rootUl = document.createElement("ul");
+  const root = buildNode(data, "$root", "$", true);
+  // annotate root label when parsed from JSONL
+  if (mode === "jsonl" && lineCount != null) {
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = "JSONL · " + lineCount + " 行";
+    const rootRow = root.querySelector(":scope > .row");
+    if (rootRow) rootRow.appendChild(badge);
+  }
+  rootUl.appendChild(root);
+  treeEl.appendChild(rootUl);
+}
+
+function buildNode(value, key, path, isRoot) {
+  const li = document.createElement("li");
+  const isObj = value !== null && typeof value === "object";
+  const hasChildren = isObj && (Array.isArray(value) ? value.length > 0 : Object.keys(value).length > 0);
+
+  const row = document.createElement("span");
+  row.className = "row selectable";
+
+  // toggle
+  const toggle = document.createElement("span");
+  toggle.className = "toggle" + (hasChildren ? "" : " empty");
+  toggle.textContent = "";
+  row.appendChild(toggle);
+
+  // key
+  if (!isRoot) {
+    const keySpan = document.createElement("span");
+    keySpan.className = "key";
+    keySpan.textContent = Array.isArray(value) && /^\d+$/.test(String(key)) ? key : (/^[0-9]+$/.test(String(key)) ? key : key);
+    // render object key with quotes, array index without
+    if (typeof key === "string" && !/^\d+$/.test(key) && !isRoot) {
+      keySpan.textContent = '"' + key + '"';
+    } else {
+      keySpan.textContent = key;
+    }
+    row.appendChild(keySpan);
+    const colon = document.createElement("span");
+    colon.className = "punct";
+    colon.textContent = ": ";
+    row.appendChild(colon);
+  } else {
+    const rootLabel = document.createElement("span");
+    rootLabel.className = "preview";
+    rootLabel.textContent = Array.isArray(value) ? "root (array)" : "root (object)";
+    row.appendChild(rootLabel);
+  }
+
+  // value preview / children indicator
+  if (hasChildren) {
+    const cnt = document.createElement("span");
+    cnt.className = "count";
+    cnt.textContent = Array.isArray(value)
+      ? "[" + value.length + "]"
+      : "{" + Object.keys(value).length + "}";
+    row.appendChild(cnt);
+
+    // code badge if any string child looks like code? skip for perf.
+    if (toggle.classList.contains("empty") === false) {
+      toggle.onclick = (e) => { e.stopPropagation(); li.classList.toggle("collapsed"); };
+    }
+  } else {
+    const pv = valPreview(value);
+    const vspan = document.createElement("span");
+    vspan.className = pv.cls;
+    vspan.textContent = pv.text;
+    row.appendChild(vspan);
+    // badge for code strings
+    if (typeof value === "string" && looksLikeCode(value)) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = "code";
+      row.appendChild(badge);
+    }
+  }
+
+  row.onclick = () => selectNode(value, path, key, row);
+  li.appendChild(row);
+
+  // register for search
+  allTreeRows.push({
+    rowEl: row,
+    keyText: String(key),
+    valueText: typeof value === "string" ? value : (isObj ? "" : String(value)),
+    li
+  });
+
+  if (hasChildren) {
+    const ul = document.createElement("ul");
+    if (Array.isArray(value)) {
+      value.forEach((v, i) => ul.appendChild(buildNode(v, i, path + "[" + i + "]", false)));
+    } else {
+      for (const k of Object.keys(value)) {
+        ul.appendChild(buildNode(value[k], k, path + "." + k, false));
+      }
+    }
+    li.appendChild(ul);
+  }
+  return li;
+}
+
+/* ---------- selection & detail ---------- */
+function selectNode(value, path, key, rowEl) {
+  document.querySelectorAll(".tree .row.selected").forEach(r => r.classList.remove("selected"));
+  if (rowEl) rowEl.classList.add("selected");
+  selectedNode = { value, path, key };
+  renderDetail(value, path, key);
+}
+
+function renderDetail(value, path, key) {
+  pathText.textContent = path;
+  copyPathBtn.style.display = "inline";
+
+  const type = value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+
+  if (type === "object" || type === "array") {
+    // render as formatted JSON
+    detailControls.style.display = "flex";
+    asCodeToggle.checked = true;
+    asCodeToggle.disabled = false;
+    langSelect.value = "json";
+    langSelect.disabled = false;
+    formatToggle.checked = true;
+    detailBody.innerHTML = "";
+    const meta = document.createElement("div");
+    meta.className = "meta-row";
+    meta.innerHTML = "类型: <b>" + type + "</b>" +
+      (type === "array" ? " · 长度 " + value.length : " · 字段数 " + Object.keys(value).length) +
+      " · 已按 JSON 格式化渲染";
+    detailBody.appendChild(meta);
+    const pre = document.createElement("pre");
+    pre.className = "code";
+    const code = document.createElement("code");
+    code.className = "language-json";
+    let txt;
+    try { txt = JSON.stringify(value, null, 2); }
+    catch(_) { txt = String(value); }
+    code.textContent = txt;
+    pre.appendChild(code);
+    detailBody.appendChild(pre);
+    try { hljs.highlightElement(code); } catch(_) {}
+    return;
+  }
+
+  // scalar / string
+  detailControls.style.display = "flex";
+  asCodeToggle.disabled = type !== "string";
+  const isCode = type === "string" && looksLikeCode(value);
+  asCodeToggle.checked = isCode;
+  langSelect.disabled = !isCode;
+  formatToggle.disabled = !isCode;
+  langSelect.value = isCode ? detectLanguage(value) : "plaintext";
+  formatToggle.checked = isCode;
+  renderScalarDetail(value, type, isCode, langSelect.value, formatToggle.checked);
+}
+
+function renderScalarDetail(value, type, asCode, lang, doFormat) {
+  detailBody.innerHTML = "";
+  const meta = document.createElement("div");
+  meta.className = "meta-row";
+  let typeLabel = type;
+  if (type === "string") typeLabel = "string · " + value.length + " 字符";
+  meta.innerHTML = "类型: <b>" + escapeHtml(typeLabel) + "</b>";
+  detailBody.appendChild(meta);
+
+  if (type === "string" && asCode) {
+    let display = value;
+    if (doFormat) display = formatCode(value, lang);
+    const pre = document.createElement("pre");
+    pre.className = "code";
+    const code = document.createElement("code");
+    code.className = "language-" + (lang === "auto" ? detectLanguage(value) : lang);
+    code.textContent = display;
+    pre.appendChild(code);
+    detailBody.appendChild(pre);
+    try { hljs.highlightElement(code); } catch(_) {}
+  } else if (type === "string") {
+    const div = document.createElement("div");
+    div.className = "value-plain";
+    div.textContent = value;
+    detailBody.appendChild(div);
+  } else {
+    const div = document.createElement("div");
+    div.className = "scalar-display";
+    const span = document.createElement("span");
+    span.className = type === "number" ? "num" : type === "boolean" ? "bool" : "null";
+    span.textContent = String(value);
+    div.appendChild(span);
+    detailBody.appendChild(div);
+  }
+}
+
+/* ---------- parse ---------- */
+function lineOf(raw, idx) {
+  let line = 1;
+  for (let k = 0; k < idx && k < raw.length; k++) {
+    if (raw[k] === "\n") line++;
+  }
+  return line;
+}
+
+// Extract consecutive top-level JSON values from a text, ignoring whitespace
+// between them. Handles BOTH standard JSONL (one value per line) and
+// pretty-printed / multi-line concatenated JSON (objects spanning many lines).
+// Tracks brace/bracket depth and string-escape state so boundaries are exact.
+function parseJsonStream(raw) {
+  const values = [];
+  let i = 0;
+  const n = raw.length;
+  const skipWs = () => { while (i < n && /\s/.test(raw[i])) i++; };
+
+  while (true) {
+    skipWs();
+    if (i >= n) break;
+    const start = i;
+    const c0 = raw[i];
+    let end = -1;
+
+    if (c0 === "{" || c0 === "[") {
+      let depth = 0, inStr = false, esc = false;
+      while (i < n) {
+        const c = raw[i];
+        if (inStr) {
+          if (esc) esc = false;
+          else if (c === "\\") esc = true;
+          else if (c === "\"") inStr = false;
+        } else {
+          if (c === "\"") inStr = true;
+          else if (c === "{" || c === "[") depth++;
+          else if (c === "}" || c === "]") {
+            depth--;
+            if (depth === 0) { end = i; i++; break; }
+          }
+        }
+        i++;
+      }
+    } else if (c0 === "\"") {
+      let esc = false; i++;
+      while (i < n) {
+        const c = raw[i];
+        if (esc) esc = false;
+        else if (c === "\\") esc = true;
+        else if (c === "\"") { end = i; i++; break; }
+        i++;
+      }
+    } else {
+      // number / true / false / null: scan until whitespace
+      while (i < n && !/\s/.test(raw[i])) i++;
+      end = i - 1;
+    }
+
+    if (end === -1) {
+      throw new Error("第 " + lineOf(raw, start) + " 行附近存在未闭合的 JSON 值");
+    }
+    const text = raw.slice(start, end + 1);
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (e) {
+      throw new Error("第 " + lineOf(raw, start) + " 行附近的值解析失败: " + e.message +
+                      " ｜ 该段内容: " + clipText(text, 80).replace(/\n/g, " "));
+    }
+    values.push(parsed);
+  }
+  return values;
+}
+
+// Try a single JSON document first; if that fails, treat the text as a stream
+// of JSON values (JSONL / concatenated). Returns { data, mode } or { error }.
+function parseMaybeJsonl(raw) {
+  try {
+    return { data: JSON.parse(raw), mode: "json" };
+  } catch (_) {
+    // fall through to stream parsing
+  }
+  try {
+    const items = parseJsonStream(raw);
+    if (items.length === 0) return { error: "内容为空" };
+    return { data: items, mode: "jsonl", lineCount: items.length };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+function parseInput() {
+  const raw = $("jsonInput").value.trim();
+  if (!raw) { toast("请输入 JSON 文本"); return; }
+  const result = parseMaybeJsonl(raw);
+  if (result.error) {
+    toast("解析失败: " + result.error);
+    return;
+  }
+  currentData = result.data;
+  buildTree(result.data, result.mode, result.lineCount);
+  // auto-select root
+  const firstRow = treeEl.querySelector(".tree > ul > li > .row");
+  if (firstRow) firstRow.click();
+  updateStat();
+  toast(result.mode === "jsonl"
+    ? "已按 JSON Lines 解析（" + result.lineCount + " 行）"
+    : "解析成功");
+}
+
+function updateStat() {
+  const raw = $("jsonInput").value;
+  const stat = $("stat");
+  if (!raw.trim()) { stat.textContent = ""; return; }
+  let nodes = 0;
+  try {
+    const count = (o) => {
+      if (o === null || typeof o !== "object") return;
+      nodes++;
+      if (Array.isArray(o)) o.forEach(count);
+      else Object.values(o).forEach(count);
+    };
+    count(currentData);
+  } catch(_) {}
+  stat.textContent = raw.length + " 字符 · " + nodes + " 节点";
+}
+
+/* ---------- search ---------- */
+function applySearch() {
+  const q = $("searchInput").value.trim().toLowerCase();
+  if (!q) {
+    allTreeRows.forEach(r => r.rowEl.classList.remove("hidden"));
+    return;
+  }
+  allTreeRows.forEach(r => {
+    const hit = r.keyText.toLowerCase().includes(q) ||
+                r.valueText.toLowerCase().includes(q);
+    r.rowEl.classList.toggle("hidden", !hit);
+    if (hit) {
+      // expand ancestors
+      let p = r.li.parentElement;
+      while (p && p !== treeEl) {
+        if (p.tagName === "LI") p.classList.remove("collapsed");
+        p = p.parentElement;
+      }
+    }
+  });
+}
+
+/* ---------- events ---------- */
+$("parseBtn").onclick = parseInput;
+$("formatBtn").onclick = () => {
+  const ta = $("jsonInput");
+  try {
+    const obj = JSON.parse(ta.value);
+    ta.value = JSON.stringify(obj, null, 2);
+    toast("已格式化");
+  } catch(e) { toast("格式化失败: " + e.message); }
+};
+$("minifyBtn").onclick = () => {
+  const ta = $("jsonInput");
+  try {
+    const obj = JSON.parse(ta.value);
+    ta.value = JSON.stringify(obj);
+    toast("已压缩");
+  } catch(e) { toast("压缩失败: " + e.message); }
+};
+$("clearBtn").onclick = () => {
+  $("jsonInput").value = "";
+  treeEl.innerHTML = "";
+  detailBody.innerHTML = '<div class="empty-state"><div class="big">🔍</div><div>在左侧树中点击任意字段，<br>在此查看其值的结构化展示与代码渲染。</div></div>';
+  pathText.textContent = "（选择一个字段）";
+  copyPathBtn.style.display = "none";
+  detailControls.style.display = "none";
+  currentData = null;
+  updateStat();
+};
+$("loadFileBtn").onclick = () => $("fileInput").click();
+$("fileInput").onchange = (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    $("jsonInput").value = reader.result;
+    parseInput();
+  };
+  reader.readAsText(f);
+};
+
+$("searchInput").oninput = applySearch;
+$("expandAll").onclick = () => treeEl.querySelectorAll("li.collapsed").forEach(li => li.classList.remove("collapsed"));
+$("collapseAll").onclick = () => treeEl.querySelectorAll("li").forEach(li => {
+  if (li.querySelector(":scope > ul")) li.classList.add("collapsed");
+});
+
+copyPathBtn.onclick = () => {
+  navigator.clipboard.writeText(pathText.textContent).then(() => toast("路径已复制"));
+};
+$("copyValue").onclick = () => {
+  if (!selectedNode) return;
+  let v = selectedNode.value;
+  if (v !== null && typeof v === "object") {
+    try { v = JSON.stringify(v, null, 2); } catch(_) {}
+  } else {
+    v = String(v);
+  }
+  navigator.clipboard.writeText(v).then(() => toast("值已复制"));
+};
+
+asCodeToggle.onchange = () => {
+  if (!selectedNode) return;
+  const isCode = asCodeToggle.checked;
+  langSelect.disabled = !isCode;
+  formatToggle.disabled = !isCode;
+  renderScalarDetail(selectedNode.value, typeof selectedNode.value, isCode, langSelect.value, formatToggle.checked && isCode);
+};
+langSelect.onchange = () => {
+  if (!selectedNode) return;
+  renderScalarDetail(selectedNode.value, typeof selectedNode.value, asCodeToggle.checked, langSelect.value, formatToggle.checked);
+};
+formatToggle.onchange = () => {
+  if (!selectedNode) return;
+  renderScalarDetail(selectedNode.value, typeof selectedNode.value, asCodeToggle.checked, langSelect.value, formatToggle.checked);
+};
+
+$("toggleInput").onclick = () => $("inputPane").classList.toggle("collapsed");
+
+$("themeBtn").onclick = () => {
+  const body = document.body;
+  const dark = body.getAttribute("data-theme") === "dark";
+  body.setAttribute("data-theme", dark ? "light" : "dark");
+  $("themeBtn").textContent = dark ? "🌙 深色" : "☀️ 浅色";
+  const theme = $("hljs-theme");
+  theme.href = dark
+    ? "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css"
+    : "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css";
+  // re-highlight current
+  if (selectedNode) renderDetail(selectedNode.value, selectedNode.path, selectedNode.key);
+};
+
+/* drag & drop */
+const overlay = $("dropOverlay");
+let dragDepth = 0;
+window.addEventListener("dragenter", (e) => {
+  e.preventDefault(); dragDepth++; overlay.classList.add("active");
+});
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("dragleave", () => { dragDepth--; if (dragDepth <= 0) overlay.classList.remove("active"); });
+window.addEventListener("drop", (e) => {
+  e.preventDefault(); dragDepth = 0; overlay.classList.remove("active");
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => { $("jsonInput").value = reader.result; parseInput(); };
+  reader.readAsText(f);
+});
+
+$("jsonInput").addEventListener("input", updateStat);
+
+/* sample */
+$("sampleBtn").onclick = () => {
+  const sample = {
+    "project": "JSON 解析查看器示例",
+    "version": "1.0.0",
+    "active": true,
+    "rating": null,
+    "authors": [
+      { "name": "张三", "role": "前端" },
+      { "name": "李四", "role": "后端" }
+    ],
+    "config": {
+      "port": 8080,
+      "database": "postgresql://localhost:5432/mydb"
+    },
+    "script": "function greet(name) {\n  console.log(`Hello, ${name}!`);\n  return name.toUpperCase();\n}\n\ngreet('world');",
+    "htmlSnippet": "<div class=\"card\">\n  <h2>Title</h2>\n  <p>Hello world</p>\n</div>",
+    "sqlQuery": "SELECT u.id, u.name, COUNT(o.id) AS order_count\nFROM users u\nLEFT JOIN orders o ON o.user_id = u.id\nWHERE u.created_at > '2024-01-01'\nGROUP BY u.id, u.name\nORDER BY order_count DESC;",
+    "pythonCode": "def fibonacci(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n\nprint([fibonacci(i) for i in range(10)])",
+    "nestedJson": "{\"a\": 1, \"b\": [2, 3, {\"c\": \"deep\"}]}",
+    "plainDescription": "这是一段普通的中文描述文字，不会被当作代码渲染。"
+  };
+  $("jsonInput").value = JSON.stringify(sample, null, 2);
+  parseInput();
+};
+
+/* keyboard: Cmd/Ctrl+Enter to parse */
+$("jsonInput").addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); parseInput(); }
+});
+
+// auto-load sample on first open for demo
+window.addEventListener("DOMContentLoaded", () => {
+  // do nothing; let user paste. But show stat.
+  updateStat();
+});
+</script>
+</body>
+</html>
